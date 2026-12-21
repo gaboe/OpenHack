@@ -11,7 +11,7 @@ import { initializeExecution, newReport, scan, ScanControl, type ScanLimits } fr
 /** A scan's spend limit when Settings has none. */
 const DEFAULT_SCAN_USD = 50;
 import { Store, projectStores } from "../harnesses/code-scanning/store";
-import { scanRoles, stateFor, type Report, type RoleModels, type ScanRole } from "../harnesses/code-scanning/types";
+import { roleModelsSchema, scanRoles, stateFor, type Report, type RoleModels, type ScanRole } from "../harnesses/code-scanning/types";
 import { settingsSchema, settingsPatchSchema, startScanSchema, triagePatchSchema, type FindingRecord, type Settings, type SettingsView, type StartScanInput, type TriagePatch } from "../shared/contracts";
 import { readCredentials, effectiveCredentials, saveCredential, removeCredential as deleteSavedCredential, type ApiCredentials, type CredentialProvider } from "./credentials";
 import { LocalChats } from "./chats";
@@ -434,8 +434,8 @@ export class LocalWorkspace {
       return structuredClone(report);
     });
   }
-  async resumeScan(id: string, options: {steps?: number} = {}): Promise<Report> {
-    const valid = z.object({steps: z.number().int().min(1).max(30).optional()}).strict().parse(options);
+  async resumeScan(id: string, options: {steps?: number; roleModels?: RoleModels} = {}): Promise<Report> {
+    const valid = z.object({steps: z.number().int().min(1).max(30).optional(), roleModels: roleModelsSchema.optional()}).strict().parse(options);
     return this.exclusive(async () => {
       if (this.closing) throw new Error("The scanner is shutting down.");
       if (this.active.has(id)) throw new Error("This scan is already running.");
@@ -443,6 +443,7 @@ export class LocalWorkspace {
       if (await store.isRunning(id)) throw new Error("This scan is running in another process.");
       if (report.state === "complete") throw new Error("This scan is already complete. Start a new scan to review changes.");
       if (!report.execution || report.execution.planVersion !== 2) throw new Error("This scan has no resumable checkpoint. Start a new scan.");
+      if (valid.roleModels !== undefined) report.execution.roleModels = valid.roleModels;
       const settings = settingsSchema.parse({...await this.getConfiguration(), ...report.execution, provider: report.provider ?? "openai", model: report.model, reasoning: report.execution.reasoning, steps: valid.steps ?? report.execution.steps});
       const credentials = await readCredentials(this.home);
       if (this.checkProvider) await requireProvider(settings.provider, credentials, settings.customEndpoints ?? []);
